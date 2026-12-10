@@ -1,0 +1,100 @@
+/* ==========================================================================
+   목표 숫자 만들기 — Design Tokens
+   어두운 화면: 숯빛 나무 책상 + 해바라기색 강조 + 박하색 만든 수
+   밝은 화면: 크림색 종이 + 짙은 겨자 갈색 강조 + 짙은 초록 만든 수
+   ========================================================================== */
+
+:root {
+  color-scheme: dark;
+
+  /* Palette ------------------------------------------------------------- */
+  --paper:         #201F1B;   /* 카드, 입력칸 */
+  --paper-warm:    #171613;   /* 화면 배경, 보조 버튼 */
+  --paper-dark:    #2F2D27;   /* 진행 막대 바탕, 배지 */
+  --hairline:      #4C493F;   /* 테두리 */
+
+  --accent:        #F5C842;   /* 주 버튼, 고른 타일 (위에 --paper 글자) */
+  --accent-deep:   #D9A91F;
+  --accent-bright: #FFE08A;
+
+  --mark:          #8FD3B6;   /* 내 채팅, 준비 배지, 맞힘 (위에 --paper 글자) */
+  --mark-light:    #5E9C84;
+
+  --danger:        #FF8A7A;
+  --coin:          #F0A64A;
+
+  --ink:           #F4F1E8;
+  --ink-soft:      #D3CEC0;
+  --ink-mute:      #A8A291;
+
+  /* Board --------------------------------------------------------------- */
+  --tile:          #2E2C25;   /* 처음 타일 */
+  --tile-edge:     #0D0C0A;   /* 타일 아래 두께 */
+  --made:          #20382F;   /* 계산으로 만든 타일 */
+  --made-ink:      #A8EBCD;
+  --target-bg:     #2A2618;
+  --scrim:         #0A0A08;
+
+  /* Type ---------------------------------------------------------------- */
+  --font-display: "IBM Plex Sans KR", "Pretendard", sans-serif;
+  --font-body:    "IBM Plex Sans KR", "Pretendard", sans-serif;
+  --font-num:     "IBM Plex Sans KR", "Pretendard", sans-serif;
+  --font-mono:    "IBM Plex Mono", ui-monospace, monospace;
+
+  /* Radius -------------------------------------------------------------- */
+  --r-sm: 6px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-full: 999px;
+
+  /* 게임 허브 목록(hub.js) — 이 게임 색을 가리키는 --hub-* 변수, 새 색은 두지 않는다 */
+  --hub-backdrop:    color-mix(in srgb, var(--scrim) 70%, transparent);
+  --hub-surface:     var(--paper);
+  --hub-surface-alt: var(--paper-dark);
+  --hub-text:        var(--ink);
+  --hub-text-mute:   var(--ink-mute);
+  --hub-line:        var(--hairline);
+  --hub-accent:      var(--accent);
+  --hub-accent-text: var(--paper);
+  --hub-button-bg:   var(--paper-warm);
+  --hub-button-text: var(--ink);
+  --hub-radius:      var(--r-md);
+  --hub-font:        var(--font-body);
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --paper:         #FFFCF3;
+  --paper-warm:    #F4EEDD;
+  --paper-dark:    #E6DEC8;
+  --hairline:      #C4B794;
+
+  --accent:        #7A4D00;   /* 위에 --paper 글자 */
+  --accent-deep:   #5E3B00;
+  --accent-bright: #B07A12;
+
+  --mark:          #1F6B52;   /* 위에 --paper 글자 */
+  --mark-light:    #4F9A80;
+
+  --danger:        #B3261E;
+  --coin:          #A86B00;
+
+  --ink:           #24211A;
+  --ink-soft:      #4A4536;
+  --ink-mute:      #615A46;
+
+  --tile:          #FFFFFF;
+  --tile-edge:     #C4B794;
+  --made:          #E2F1E9;
+  --made-ink:      #1F5A45;
+  --target-bg:     #FFF3CF;
+  --scrim:         #E9E2CF;   /* 밝은 덮개: 위 글자는 --ink-soft, --accent */
+
+  --hub-backdrop:  color-mix(in srgb, var(--ink) 40%, transparent);
+}
+
+@keyframes tn-pop { 0% { transform: scale(0.8); } 60% { transform: scale(1.08); } 100% { transform: scale(1); } }
+@keyframes tn-shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+
+input::placeholder { color: var(--ink-mute); opacity: 1; }

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>목표 숫자 만들기 - 친구와 겨루는 중간 광고 없는 사칙연산 퍼즐</title>
+    <meta name="description" content="중간 광고 없이 즐기는 사칙연산 퍼즐. 숫자 타일을 + − × ÷ 로 합쳐 목표 숫자를 만들어요. 세 단계 난이도로 혼자 10문제에 도전하거나 친구 2~6명과 같은 문제로 겨뤄 보세요.">
+    <meta name="theme-color" content="#171613">
+    <link rel="canonical" href="https://jikeho.com/targetnumber/">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://jikeho.com/targetnumber/">
+    <meta property="og:title" content="목표 숫자 만들기 - 친구와 겨루는 중간 광고 없는 사칙연산 퍼즐">
+    <meta property="og:description" content="숫자 타일을 + − × ÷ 로 합쳐 목표 숫자를 만들어요. 혼자 10문제에 도전하거나 친구와 같은 문제로 겨뤄 보세요.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+    <script>(function(){var t="dark";try{t=localStorage.getItem("theme")||"dark";}catch(e){}document.documentElement.setAttribute("data-theme",t==="light"?"light":"dark");})();</script>
+    <link rel="stylesheet" href="tokens.css?v=1">
+    <style>
+        html, body { margin: 0; background: var(--paper-warm); }
+    </style>
+    <script>(function(){var m=document.querySelector('meta[name="theme-color"]');function sync(){m.setAttribute("content",getComputedStyle(document.documentElement).getPropertyValue("--paper-warm").trim()||"#171613");}sync();window.addEventListener("jikeho-theme",sync);})();</script>
+</head>
+<body>
+    <div style="display:none;">
+        <h1>목표 숫자 만들기 - 친구와 겨루는 중간 광고 없는 무료 온라인 사칙연산 퍼즐</h1>
+        <p>중간 광고 없이 즐기는 사칙연산 퍼즐이에요. 혼자서 10문제에 도전할 수도 있고, 친구와 같은 문제를 동시에 풀며 겨룰 수도 있어요.</p>
+        <h2>주요 기능</h2>
+        <ul>
+            <li><strong>싱글플레이:</strong> 쉬움(숫자 4개), 보통(5개), 어려움(6개) 중에 골라 10문제를 풀어요. 빨리 맞힐수록 점수가 많고, 못 맞혀도 가까운 수를 만들면 점수를 조금 받아요.</li>
+            <li><strong>멀티플레이:</strong> 2~6명이 방에 모여 같은 문제를 동시에 풀어요. 먼저 맞힌 사람이 가장 많은 점수를 받아요. 방 안에서 채팅도 돼요.</li>
+            <li><strong>중간 광고 없음:</strong> 푸는 도중에 광고가 끼어들지 않아요.</li>
+        </ul>
+        <h2>목표 숫자 만들기 하는 법</h2>
+        <p>숫자 하나를 누르고, + − × ÷ 중 하나를 누르고, 다른 숫자를 누르면 두 숫자가 계산 결과 하나로 합쳐져요. 계속 합쳐서 목표 숫자를 만들면 맞힌 거예요. 숫자를 다 쓸 필요는 없어요. 계산 결과는 언제나 양의 정수여야 하고, 나누기는 나누어떨어질 때만 돼요. 모든 문제는 풀 수 있게 만들어져 있고, 문제가 끝나면 가장 짧은 풀이를 보여 줘요.</p>
+    </div>
+    <div id="root"></div>
+    <script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="ads.js?v=3"></script>
+    <script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" crossorigin></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+    <script src="firebase.js?v=1"></script>
+    <script src="core/coin-rules.js?v=1"></script>
+    <script src="coins.js?v=1"></script>
+    <script src="hub.js?v=3" data-default-y="0.15"></script>
+    <script src="core/target.js?v=1"></script>
+    <script src="core/room-rules.js?v=1"></script>
+    <script src="core/records.js?v=1"></script>
+    <script src="multiplayer.js?v=1"></script>
+    <script type="text/babel" src="components/use-breakpoint.jsx?v=1"></script>
+    <script type="text/babel" src="components/puzzle-board.jsx?v=1"></script>
+    <script type="text/babel" src="components/screens-main.jsx?v=1"></script>
+    <script type="text/babel" src="components/screens-solo.jsx?v=1"></script>
+    <script type="text/babel" src="components/screens-lobby.jsx?v=1"></script>
+    <script type="text/babel" src="components/screens-match.jsx?v=1"></script>
+    <script type="text/babel" src="components/screens-result.jsx?v=1"></script>
+    <script type="text/babel" src="app.jsx?v=1"></script>
+</body>
+</html>
