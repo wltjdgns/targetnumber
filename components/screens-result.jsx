@@ -59,7 +59,9 @@ function SoloResult({ result, account, saved, best, earned, onAgain, onMain }) {
 function MultiResult({ room, roomId, user, chat = [], onRematch, onLeave }) {
   const [busy, setBusy] = React.useState(false);
   const isHost = RoomRules.effectiveHost(room) === user.uid;
-  const table = RoomRules.standings(room);
+  // the table waits for every revealed solution to be checked, so coins and records use the final points
+  const { verified, ready } = useVerified(room);
+  const table = ready ? RoomRules.standings(room, { verified }) : [];
   const me = table.find(t => t.uid === user.uid);
   const coinKey = roomId + ':' + room.gameAt;
   const [earned, setEarned] = React.useState(null);
@@ -75,7 +77,7 @@ function MultiResult({ room, roomId, user, chat = [], onRematch, onLeave }) {
       time: Math.round(me.rounds.reduce((s, r) => s + (r.hit ? r.at || 0 : Target.SPEC[room.config.level].seconds * 1000), 0) / 1000), at: Date.now(),
     }));
     return () => { alive = false; };
-  }, [coinKey]);
+  }, [coinKey, ready]);
   const rematch = async () => {
     setBusy(true);
     try { await onRematch(); } finally { setBusy(false); }
@@ -89,7 +91,8 @@ function MultiResult({ room, roomId, user, chat = [], onRematch, onLeave }) {
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 26, fontWeight: 700, color: 'var(--ink)', margin: 0 }}>{me && me.rank === 1 && table.length >= 2 ? '1등이에요' : '최종 결과'}</h1>
             <p style={{ ...RS_LINE, margin: '6px 0 0' }}>{roomLabel(room.config)}{me ? ` · 내 순위 ${me.rank}위` : ''}</p>
           </div>
-          <div data-final style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {!ready && <div style={{ ...RS_LINE, textAlign: 'center' }}>풀이 확인 중</div>}
+          {ready && <div data-final style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {table.map(t => (
               <div key={t.uid} style={{
                 display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '6px 14px', boxSizing: 'border-box', borderRadius: 12,
@@ -101,7 +104,7 @@ function MultiResult({ room, roomId, user, chat = [], onRematch, onLeave }) {
                 <span style={{ flexShrink: 0, width: 56, textAlign: 'right', fontFamily: 'var(--font-num)', fontWeight: 800, fontSize: 18, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>{t.points}점</span>
               </div>
             ))}
-          </div>
+          </div>}
           {earned && <div style={{ ...RS_CARD, padding: '12px 20px', textAlign: 'center' }}><RS_Earned earned={earned} /></div>}
           {isHost
             ? <PrimaryButton onClick={rematch} disabled={busy}>한 판 더</PrimaryButton>

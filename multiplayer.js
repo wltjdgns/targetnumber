@@ -43,6 +43,9 @@
       }
     }
 
+    const secrets = new Map();
+    let queue = Promise.resolve();
+
     const keepOnDisconnect = (roomId, uid) => ref(roomId + '/players/' + uid).onDisconnect().remove();
 
     return {
@@ -79,7 +82,26 @@
       setReady: (roomId, uid, ready) => dispatch(roomId, { type: 'ready', uid, ready }),
       kickPlayer: (roomId, uid, target) => dispatch(roomId, { type: 'kick', uid, target }),
       startGame: (roomId, uid, puzzle) => dispatch(roomId, { type: 'start', uid, puzzle }),
-      submitSteps: (roomId, uid, steps) => retry(() => dispatch(roomId, { type: 'submit', uid, steps })),
+      // commit-reveal: only the hash (and a hit claim) goes into the room; steps and salt stay here, keyed by hash,
+      // so whatever commit the room ended up holding can be opened. Commits go out one at a time, in order.
+      submitSteps(roomId, uid, round, steps) {
+        const send = async () => {
+          const c = await rules.makeCommit(round, uid, steps);
+          secrets.set(c.hash, { steps, salt: c.salt });
+          return retry(() => dispatch(roomId, { type: 'submit', uid, roundId: round.id, hash: c.hash, hit: c.hit }));
+        };
+        const p = queue.then(send, send);
+        queue = p.catch(() => {});
+        return p;
+      },
+      // opens this client's commit for the closed round; the screen calls it again until the room holds the steps
+      reveal(roomId, uid, room) {
+        const rd = rules.currentRound(room);
+        const mine = rules.resultOf(rd, uid);
+        const s = mine && secrets.get(mine.hash);
+        if (!s) return Promise.resolve(null);
+        return dispatch(roomId, { type: 'reveal', uid, round: room.round, steps: s.steps, salt: s.salt });
+      },
       giveUp: (roomId, uid) => retry(() => dispatch(roomId, { type: 'giveup', uid })),
       tick: (roomId, uid, puzzle) => dispatch(roomId, { type: 'tick', uid, puzzle: puzzle || null }),
       rematch: (roomId, uid) => dispatch(roomId, { type: 'rematch', uid }),

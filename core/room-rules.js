@@ -5,7 +5,7 @@
   const MAX_PLAYERS = 6;
   const ROUND_OPTIONS = [3, 5, 7];
   // mutable so the test pages can shorten waits; the product never changes them
-  const TIMING = { startDelayMs: 3000, reviewMs: 8000, graceMs: 4000 };
+  const TIMING = { startDelayMs: 3000, reviewMs: 8000, revealMs: 6000, graceMs: 4000 };
   const HIT_POINTS = [12, 9, 7, 6, 5, 5];
 
   const clone = v => (v == null ? v : JSON.parse(JSON.stringify(v)));
@@ -29,28 +29,76 @@
     };
   }
 
-  function newRound(puzzle, now, seconds) {
+  function newRound(puzzle, now, seconds, id) {
     const startAt = now + TIMING.startDelayMs;
-    return { puzzle, startAt, endAt: startAt + seconds * 1000, closedAt: null, nextAt: null, results: {} };
+    return { id, puzzle, startAt, endAt: startAt + seconds * 1000, closedAt: null, nextAt: null, revealBy: null, results: {} };
   }
 
   const currentRound = room => (room && room.rounds && room.round ? room.rounds[roundKey(room.round)] : null);
   const resultOf = (round, uid) => (round && round.results && round.results[uid]) || null;
 
-  // every client recomputes this from the raw steps, so a forged "hit" without valid steps earns nothing
-  function judgeResult(puzzle, r) {
-    if (!r) return { hit: false, closest: null, distance: null, gaveup: false, at: null };
-    const j = Target.judge(puzzle, r.steps || []);
-    const ok = j.ok;
-    return { hit: ok && j.hit, closest: ok ? j.closest : null, distance: ok ? j.distance : null, gaveup: !!r.gaveup, at: Number.isFinite(r.at) ? r.at : null };
+  // ---- commit-reveal: during the round a result holds only { hash, at, hit?, gaveup? }; steps and salt arrive after the close ----
+  // hash = SHA-256(roundId | uid | JSON steps | salt). Node uses its crypto module, the browser crypto.subtle.
+  async function sha256(text) {
+    if (typeof module !== 'undefined' && module.exports && typeof window === 'undefined') {
+      return require('crypto').createHash('sha256').update(text, 'utf8').digest('hex');
+    }
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
   }
-  const isDone = (puzzle, r) => { const j = judgeResult(puzzle, r); return j.hit || j.gaveup; };
+  function makeSalt() {
+    const a = new Uint8Array(16);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(a);
+    else require('crypto').randomFillSync(a);
+    return Array.from(a, b => b.toString(16).padStart(2, '0')).join('');
+  }
+  const seal = (roundId, uid, steps, salt) => sha256(`${roundId}|${uid}|${JSON.stringify(steps)}|${salt}`);
+  // what a client sends for its steps: the hash and whether it claims a hit; the salt stays with the client until the reveal
+  async function makeCommit(round, uid, steps) {
+    const salt = makeSalt();
+    return { hash: await seal(round.id, uid, steps, salt), hit: Target.judge(round.puzzle, steps).hit, salt };
+  }
+  const isHash = h => typeof h === 'string' && /^[0-9a-f]{64}$/.test(h);
+  const verifyKey = (round, uid, r) => [round.id, uid, r.hash, JSON.stringify(r.steps), r.salt].join('|');
+  function revealed(room) {
+    const out = [];
+    for (let n = 1; n <= ((room && room.round) || 0); n++) {
+      const rd = room.rounds && room.rounds[roundKey(n)];
+      for (const [uid, r] of Object.entries((rd && rd.results) || {})) {
+        if (r && r.hash && Array.isArray(r.steps) && typeof r.salt === 'string') out.push({ key: verifyKey(rd, uid, r), rd, uid, r });
+      }
+    }
+    return out;
+  }
+  const revealKeys = room => revealed(room).map(x => x.key);
+  // every reveal checked against its commit: { verifyKey: true|false }; known answers are reused
+  async function verifyAll(room, known = {}) {
+    const out = {};
+    for (const { key, rd, uid, r } of revealed(room)) out[key] = key in known ? known[key] : (await seal(rd.id, uid, r.steps, r.salt)) === r.hash;
+    return out;
+  }
 
-  // per player points for one round: hits ranked by time, misses by how close they got
-  function scoreRound(round, uids) {
+  // check: null (nothing committed), 'wait' (committed but not revealed, or not verified yet; still unrevealed after
+  // revealBy means never), 'bad' (hash mismatch, or steps that do not make the claim: a claimed hit that misses or an
+  // unclaimed one that hits), 'ok'. Only 'ok' earns anything.
+  function judgeResult(round, uid, verified) {
+    const r = resultOf(round, uid);
+    const out = { hit: false, closest: null, distance: null, gaveup: !!(r && r.gaveup), at: null, check: r && r.hash ? 'wait' : null };
+    if (!out.check) return out;
+    const v = Array.isArray(r.steps) && verified ? verified[verifyKey(round, uid, r)] : undefined;
+    if (v === undefined) return out;
+    const j = Target.judge(round.puzzle, r.steps);
+    if (!v || !j.ok || j.closest === null || j.hit !== !!r.hit) return { ...out, check: 'bad' };
+    return { ...out, check: 'ok', hit: j.hit, closest: j.closest, distance: j.distance, at: Number.isFinite(r.at) ? r.at : null };
+  }
+  // the clock only needs the claims made in the clear
+  const isDone = r => !!(r && (r.hit || r.gaveup));
+
+  // per player points for one round: hits ranked by commit time, misses by how close they got; unverified commits earn 0
+  function scoreRound(round, uids, verified) {
     const out = {};
     if (!round || !Target.validPuzzle(round.puzzle)) return out;
-    for (const uid of uids) out[uid] = { ...judgeResult(round.puzzle, resultOf(round, uid)), points: 0, order: null };
+    for (const uid of uids) out[uid] = { ...judgeResult(round, uid, verified), points: 0, order: null };
     const hits = uids.filter(u => out[u].hit).sort((a, b) => (out[a].at ?? Infinity) - (out[b].at ?? Infinity) || (a < b ? -1 : 1));
     hits.forEach((u, i) => { out[u].points = HIT_POINTS[Math.min(i, HIT_POINTS.length - 1)]; out[u].order = i + 1; });
     for (const u of uids) if (!out[u].hit) out[u].points = Target.nearPoints(out[u].distance);
@@ -58,14 +106,14 @@
   }
 
   // totals over closed rounds (and the open one when live), ranked: points, then hits, then total hit time
-  function standings(room, { live = false } = {}) {
+  function standings(room, { live = false, verified } = {}) {
     const list = present(room).sort(byJoin);
     const uids = list.map(([u]) => u);
     const rows = Object.fromEntries(list.map(([u, p]) => [u, { uid: u, displayName: p.displayName, points: 0, hits: 0, hitMs: 0, rounds: [] }]));
     for (let n = 1; n <= (room.round || 0); n++) {
       const rd = room.rounds && room.rounds[roundKey(n)];
       if (!rd || (!rd.closedAt && !live)) continue;
-      const sc = scoreRound(rd, uids);
+      const sc = scoreRound(rd, uids, verified);
       for (const u of uids) {
         const s = sc[u];
         if (!s) continue;
@@ -92,12 +140,19 @@
     const grace = host ? 0 : TIMING.graceMs;
     if (!rd.closedAt) {
       const uids = present(room).map(([u]) => u);
-      const allDone = uids.length > 0 && now >= rd.startAt && uids.every(u => isDone(rd.puzzle, resultOf(rd, u)));
+      const allDone = uids.length > 0 && now >= rd.startAt && uids.every(u => isDone(resultOf(rd, u)));
       if ((allDone && host) || now >= rd.endAt + grace) return 'close';
       return null;
     }
     if (now >= rd.nextAt + grace) return room.round >= room.config.rounds ? 'finish' : 'next';
     return null;
+  }
+
+  // the reveal this client still owes: the current round is closed, its window open, its commit not yet opened
+  function dueReveal(room, uid, now) {
+    const rd = currentRound(room);
+    const r = resultOf(rd, uid);
+    return !!(rd && rd.closedAt && r && r.hash && !r.steps && now <= rd.revealBy);
   }
 
   const fail = error => ({ room: null, error });
@@ -154,7 +209,7 @@
         room.status = 'playing';
         room.round = 1;
         room.gameAt = a.now;
-        room.rounds = { r1: newRound(a.puzzle, a.now, roundSeconds(room)) };
+        room.rounds = { r1: newRound(a.puzzle, a.now, roundSeconds(room), a.now + '-1') };
         return { room };
       }
       case 'submit':
@@ -162,18 +217,25 @@
         const rd = currentRound(room);
         if (!me || room.status !== 'playing' || !rd || rd.closedAt || a.now < rd.startAt || a.now > rd.endAt + TIMING.graceMs) return same;
         const old = resultOf(rd, a.uid) || {};
-        if (judgeResult(rd.puzzle, old).hit) return same;
-        const next = { ...old };
-        if (a.type === 'giveup') next.gaveup = true;
+        if (old.hit) return same;
+        let next;
+        if (a.type === 'giveup') next = { ...old, gaveup: true };
         else {
-          const j = Target.judge(rd.puzzle, a.steps);
-          if (!j.ok || j.closest === null) return same;
-          const was = judgeResult(rd.puzzle, old);
-          if (was.distance !== null && j.distance >= was.distance) return same;
-          next.steps = a.steps;
-          next.at = Math.max(0, a.now - rd.startAt);
+          // only a commitment goes in: the latest one replaces the earlier, and its time is the one that ranks
+          if (!isHash(a.hash) || a.roundId !== rd.id) return same;
+          next = { hash: a.hash, at: Math.max(0, a.now - rd.startAt) };
+          if (a.hit === true) next.hit = true;
+          if (old.gaveup) next.gaveup = true;
         }
         rd.results = { ...(rd.results || {}), [a.uid]: next };
+        return { room };
+      }
+      case 'reveal': {
+        const rd = room.rounds && room.rounds[roundKey(a.round)];
+        const old = resultOf(rd, a.uid);
+        if (!me || !rd || !rd.closedAt || a.now > rd.revealBy || !old || !old.hash || old.steps) return same;
+        if (!Array.isArray(a.steps) || a.steps.length > rd.puzzle.tiles.length - 1 || typeof a.salt !== 'string' || a.salt.length > 64) return same;
+        rd.results[a.uid] = { ...old, steps: a.steps, salt: a.salt };
         return { room };
       }
       case 'tick': {
@@ -182,6 +244,7 @@
         if (due === 'close') {
           rd.closedAt = a.now;
           rd.nextAt = a.now + TIMING.reviewMs;
+          rd.revealBy = a.now + Math.min(TIMING.revealMs, TIMING.reviewMs);
           return { room };
         }
         if (due === 'finish') {
@@ -191,7 +254,7 @@
         if (due === 'next') {
           if (!Target.validPuzzle(a.puzzle) || a.puzzle.level !== room.config.level) return same;
           room.round += 1;
-          room.rounds[roundKey(room.round)] = newRound(a.puzzle, a.now, roundSeconds(room));
+          room.rounds[roundKey(room.round)] = newRound(a.puzzle, a.now, roundSeconds(room), room.gameAt + '-' + room.round);
           return { room };
         }
         return same;
@@ -217,7 +280,8 @@
 
   const api = {
     MAX_PLAYERS, ROUND_OPTIONS, TIMING, HIT_POINTS, roundKey, present, effectiveHost, currentRound, resultOf, judgeResult, isDone,
-    scoreRound, standings, dueTick, reduce, remainingSeconds, newRoom,
+    scoreRound, standings, dueTick, dueReveal, reduce, remainingSeconds, newRoom,
+    sha256, makeSalt, seal, makeCommit, verifyKey, revealKeys, verifyAll,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.RoomRules = api;

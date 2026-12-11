@@ -1,19 +1,45 @@
 // 멀티플레이 라운드 화면: 시작 전 3초, 푸는 중(다른 사람 상태 실시간), 라운드 결과(풀이와 점수표).
 // 시계 처리(라운드 닫기, 다음 라운드)는 방장이 하고, 방장이 조용하면 다른 사람이 잠시 뒤 대신한다(RoomRules.dueTick).
-const MT_status = (s, live) => {
+// 푸는 동안 방에는 풀이의 해시만 있고, 라운드가 닫히면 각자 풀이를 공개한다(RoomRules.dueReveal). 공개된 풀이는 모두가 확인한다.
+const MT_unverified = (s, revealOver) => s.check === 'bad' || (s.check === 'wait' && revealOver);
+const MT_status = (s, raw, live, revealOver) => {
+  if (live) return !raw ? '아직' : raw.hit ? '맞힘' : raw.gaveup ? '그만둠' : raw.hash ? '제출함' : '아직';
   if (!s) return '';
-  if (s.hit) return live ? `맞힘 ${s.order}등` : `${s.order}등 · ${((s.at || 0) / 1000).toFixed(1)}초`;
-  if (s.gaveup && live) return '그만둠';
-  if (live) return '푸는 중';
+  if (MT_unverified(s, revealOver)) return '확인 안 됨';
+  if (s.check === 'wait') return '확인 중';
+  if (s.hit) return `${s.order}등 · ${((s.at || 0) / 1000).toFixed(1)}초`;
   return s.closest === null ? '못 만듦' : `가까운 수 ${s.closest}`;
 };
+
+// hash checks of every revealed solution in the room; ready once each one has an answer
+function useVerified(room) {
+  const [verified, setVerified] = React.useState({});
+  const missing = RoomRules.revealKeys(room).filter(k => !(k in verified));
+  React.useEffect(() => {
+    if (!missing.length) return undefined;
+    let alive = true;
+    RoomRules.verifyAll(room, verified).then(v => { if (alive) setVerified(v); }).catch(e => console.error('verify failed:', e));
+    return () => { alive = false; };
+  }, [missing.join('\n')]);
+  return { verified, ready: missing.length === 0 };
+}
 
 function useClockDuty(roomId, room, uid) {
   const roomRef = React.useRef(room);
   roomRef.current = room;
+  const revealing = React.useRef(false);
+  // the reveal goes out as soon as the round closes and again every half second until the room holds it (failures, reconnects)
+  const revealDuty = () => {
+    const r = roomRef.current;
+    if (revealing.current || !RoomRules.dueReveal(r, uid, MP.serverNow())) return;
+    revealing.current = true;
+    MP.reveal(roomId, uid, r).catch(e => console.error('reveal failed:', e)).finally(() => { revealing.current = false; });
+  };
+  React.useEffect(() => { revealDuty(); }, [room]);
   React.useEffect(() => {
     let busy = false;
     const t = setInterval(() => {
+      revealDuty();
       const r = roomRef.current;
       const due = RoomRules.dueTick(r, uid, MP.serverNow());
       if (!due || busy) return;
@@ -26,10 +52,11 @@ function useClockDuty(roomId, room, uid) {
   }, [roomId, uid]);
 }
 
-function MT_Players({ room, rd, userId, live }) {
+function MT_Players({ room, rd, userId, live, verified, now }) {
   const uids = RoomRules.present(room).map(([u]) => u);
-  const scores = RoomRules.scoreRound(rd, uids);
-  const totals = RoomRules.standings(room);
+  const scores = RoomRules.scoreRound(rd, uids, verified);
+  const totals = RoomRules.standings(room, { verified });
+  const revealOver = rd.revealBy != null && now > rd.revealBy;
   return (
     <div data-players style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       <div style={{ display: 'flex', gap: 8, padding: '0 12px', fontSize: 12, color: 'var(--ink-mute)' }}>
@@ -39,15 +66,17 @@ function MT_Players({ room, rd, userId, live }) {
       </div>
       {totals.map(t => {
         const s = scores[t.uid];
+        const raw = RoomRules.resultOf(rd, t.uid);
+        const lit = live ? !!(raw && raw.hit) : !!(s && s.hit);
         const mine = t.uid === userId;
         return (
           <div key={t.uid} data-player={t.uid} style={{
             display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '4px 12px', borderRadius: 10, boxSizing: 'border-box',
-            border: `1px solid ${s && s.hit ? 'var(--mark-light)' : 'var(--hairline)'}`, background: mine ? 'var(--paper-warm)' : 'var(--paper)',
+            border: `1px solid ${lit ? 'var(--mark-light)' : 'var(--hairline)'}`, background: mine ? 'var(--paper-warm)' : 'var(--paper)',
           }}>
             {!live && <span style={{ width: 22, flexShrink: 0, fontFamily: 'var(--font-num)', fontWeight: 800, color: t.rank === 1 ? 'var(--accent)' : 'var(--ink-soft)' }}>{t.rank}</span>}
             <span style={{ ...LB_ellipsis, flex: 1, fontSize: 14, fontWeight: mine ? 700 : 500, color: 'var(--ink)' }}>{t.displayName}{mine ? ' (나)' : ''}</span>
-            <span style={{ flexShrink: 0, fontSize: 13, fontWeight: 700, color: s && s.hit ? 'var(--mark)' : 'var(--ink-mute)', fontVariantNumeric: 'tabular-nums' }}>{MT_status(s, live)}</span>
+            <span style={{ flexShrink: 0, fontSize: 13, fontWeight: 700, color: lit ? 'var(--mark)' : s && !live && MT_unverified(s, revealOver) ? 'var(--danger)' : 'var(--ink-mute)', fontVariantNumeric: 'tabular-nums' }}>{MT_status(s, raw, live, revealOver)}</span>
             {!live && s && <span style={{ flexShrink: 0, width: 34, textAlign: 'right', fontSize: 14, fontWeight: 800, color: 'var(--accent)', fontVariantNumeric: 'tabular-nums' }}>+{s.points}</span>}
             <span style={{ flexShrink: 0, width: 40, textAlign: 'right', fontFamily: 'var(--font-num)', fontWeight: 800, fontSize: 15, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>{t.points}</span>
           </div>
@@ -63,10 +92,11 @@ function MatchScreen({ roomId, room, user, chat, breakpoint, onLeave }) {
   const n = room.round;
   const [mine, setMine] = React.useState({ round: n, steps: [] });
   const [now, setNow] = React.useState(MP.serverNow());
-  const sentRef = React.useRef({ round: n, distance: Infinity });
+  const sentRef = React.useRef({ round: n, distance: Infinity, steps: null });
   const { isMobile, isShortScreen, isDesktop } = breakpoint || {};
   const compact = isMobile || isShortScreen;
   useClockDuty(roomId, room, uid);
+  const { verified } = useVerified(room);
 
   React.useEffect(() => {
     const t = setInterval(() => setNow(MP.serverNow()), 250);
@@ -79,18 +109,21 @@ function MatchScreen({ roomId, room, user, chat, breakpoint, onLeave }) {
     return <ScreenPage><p style={{ textAlign: 'center', color: 'var(--ink-mute)' }}>문제를 불러오는 중이에요</p></ScreenPage>;
   }
   const puzzle = rd.puzzle;
-  const myResult = RoomRules.judgeResult(puzzle, RoomRules.resultOf(rd, uid));
-  const done = myResult.hit || myResult.gaveup;
+  const myRaw = RoomRules.resultOf(rd, uid) || {};
+  const done = !!(myRaw.hit || myRaw.gaveup);
   const phase = rd.closedAt ? 'review' : now < rd.startAt ? 'ready' : 'play';
-  const mineTotal = (RoomRules.standings(room).find(t => t.uid === uid) || { points: 0 }).points;
+  const mineTotal = (RoomRules.standings(room, { verified }).find(t => t.uid === uid) || { points: 0 }).points;
+  const sentSteps = sentRef.current.round === n ? sentRef.current.steps : null;
 
   const send = list => {
     const j = Target.judge(puzzle, list);
     if (j.distance === null) return;
-    if (sentRef.current.round !== n) sentRef.current = { round: n, distance: Infinity };
+    if (sentRef.current.round !== n) sentRef.current = { round: n, distance: Infinity, steps: null };
     if (j.distance >= sentRef.current.distance) return;
+    const prefix = Target.bestPrefix(puzzle, list);
     sentRef.current.distance = j.distance;
-    MP.submitSteps(roomId, uid, Target.bestPrefix(puzzle, list)).catch(e => console.error('submit failed:', e));
+    sentRef.current.steps = prefix;
+    MP.submitSteps(roomId, uid, rd, prefix).catch(e => console.error('submit failed:', e));
   };
   const step = s => {
     if (phase !== 'play' || done) return;
@@ -135,10 +168,10 @@ function MatchScreen({ roomId, room, user, chat, breakpoint, onLeave }) {
           <>
             <PB_Target target={puzzle.target} compact />
             <div data-waiting style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px 16px', borderRadius: 16, background: 'var(--paper)', border: '1px solid var(--hairline)' }}>
-              <div style={{ fontSize: 17, fontWeight: 700, color: myResult.hit ? 'var(--mark)' : 'var(--ink-soft)' }}>
-                {myResult.hit ? '맞혔어요! 다른 사람을 기다려요' : '그만뒀어요. 라운드가 끝나길 기다려요'}
+              <div style={{ fontSize: 17, fontWeight: 700, color: myRaw.hit ? 'var(--mark)' : 'var(--ink-soft)' }}>
+                {myRaw.hit ? '맞혔어요! 다른 사람을 기다려요' : '그만뒀어요. 라운드가 끝나길 기다려요'}
               </div>
-              {Target.describe(puzzle, (RoomRules.resultOf(rd, uid) || {}).steps || []).map((t, i) => (
+              {Target.describe(puzzle, sentSteps || []).map((t, i) => (
                 <div key={i} style={{ fontFamily: 'var(--font-num)', fontSize: 16, fontWeight: 700, color: 'var(--ink)', fontVariantNumeric: 'tabular-nums' }}>{t}</div>
               ))}
             </div>
@@ -147,18 +180,23 @@ function MatchScreen({ roomId, room, user, chat, breakpoint, onLeave }) {
           <PuzzleBoard puzzle={puzzle} steps={steps} compact={compact} onStep={step}
             onUndo={() => setMine({ round: n, steps: steps.slice(0, -1) })} onReset={() => setMine({ round: n, steps: [] })} />
         )}
-        <MT_Players room={room} rd={rd} userId={uid} live />
+        <MT_Players room={room} rd={rd} userId={uid} live verified={verified} now={now} />
       </>
     );
   } else {
-    const myScore = RoomRules.scoreRound(rd, RoomRules.present(room).map(([u]) => u))[uid];
+    const myScore = RoomRules.scoreRound(rd, RoomRules.present(room).map(([u]) => u), verified)[uid];
+    const myResult = myScore || RoomRules.judgeResult(rd, uid, verified);
+    // until my own reveal is checked, show what my last commit makes; the points follow the check
+    const unverified = MT_unverified(myResult, rd.revealBy != null && now > rd.revealBy);
+    const shown = myResult.check === 'wait' && !unverified && sentSteps ? Target.judge(puzzle, sentSteps) : myResult;
     const last = n >= room.config.rounds;
     body = (
       <div data-phase="review" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
         <PB_Target target={puzzle.target} compact />
-        <OutcomeCard puzzle={puzzle} hit={myResult.hit} closest={myResult.closest} distance={myResult.distance}
-          points={myScore ? myScore.points : 0} />
-        <MT_Players room={room} rd={rd} userId={uid} />
+        <OutcomeCard puzzle={puzzle} hit={shown.hit} closest={shown.closest} distance={shown.distance} points={myScore ? myScore.points : 0}
+          extra={unverified ? <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--danger)' }}>풀이가 확인 안 됨 · 이번 라운드 0점</div>
+            : myResult.check === 'wait' ? <div style={{ fontSize: 14, color: 'var(--ink-mute)' }}>풀이 확인 중</div> : null} />
+        <MT_Players room={room} rd={rd} userId={uid} verified={verified} now={now} />
         <div style={{ textAlign: 'center', fontSize: 14, color: 'var(--ink-mute)', fontVariantNumeric: 'tabular-nums' }}>{last ? '최종 결과' : '다음 라운드'}까지 {secLeft}초</div>
         <RoomChat roomId={roomId} userId={uid} displayName={user.name} messages={chat} emptyText="라운드 사이에 이야기 나눠요." style={{ height: 220 }} />
       </div>
@@ -180,4 +218,4 @@ function MatchScreen({ roomId, room, user, chat, breakpoint, onLeave }) {
   );
 }
 
-Object.assign(window, { MatchScreen, useClockDuty });
+Object.assign(window, { MatchScreen, useClockDuty, useVerified });
